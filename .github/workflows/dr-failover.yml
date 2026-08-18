@@ -1,0 +1,50 @@
+name: DR Failover
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Failover action"
+        required: true
+        type: choice
+        options:
+          - failover-to-secondary
+          - restore-primary
+          - status
+      confirm:
+        description: "Type CONFIRM to proceed with failover"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  dr-action:
+    name: DR — ${{ github.event.inputs.action }}
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm == 'CONFIRM'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_PRIMARY }}
+          aws-region: us-east-1
+
+      - name: Execute DR action
+        run: |
+          chmod +x chaos/${{ github.event.inputs.action }}.sh
+          bash chaos/${{ github.event.inputs.action }}.sh
+        env:
+          PRIMARY_REGION: us-east-1
+          SECONDARY_REGION: us-west-2
+          PROJECT: ecommerce
+          GLOBAL_CLUSTER_IDENTIFIER: ecommerce-global
+
+      - name: Notify on completion
+        if: always()
+        run: |
+          echo "DR action '${{ github.event.inputs.action }}' completed with status: ${{ job.status }}"

@@ -1,0 +1,74 @@
+name: Terraform Apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to apply"
+        required: true
+        type: choice
+        options: [global, primary, secondary, dns]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    name: Apply — ${{ matrix.environment }}
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        include:
+          - environment: global
+            aws_region: us-east-1
+            role_secret: AWS_ROLE_ARN_PRIMARY
+            order: 1
+          - environment: primary
+            aws_region: us-east-1
+            role_secret: AWS_ROLE_ARN_PRIMARY
+            order: 2
+          - environment: secondary
+            aws_region: us-west-2
+            role_secret: AWS_ROLE_ARN_SECONDARY
+            order: 3
+          - environment: dns
+            aws_region: us-east-1
+            role_secret: AWS_ROLE_ARN_PRIMARY
+            order: 4
+
+    environment:
+      name: ${{ matrix.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets[matrix.role_secret] }}
+          aws-region: ${{ matrix.aws_region }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.x"
+
+      - name: Terraform Init
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: terraform init
+
+      - name: Terraform Apply
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: terraform apply -auto-approve
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_container_image: ${{ secrets.ECR_REPOSITORY_URL }}:latest
+          TF_VAR_global_cluster_identifier: ${{ secrets.GLOBAL_CLUSTER_IDENTIFIER }}
+          TF_VAR_acm_certificate_arn: ${{ secrets.ACM_CERT_ARN }}
+          TF_VAR_domain_name: ${{ secrets.DOMAIN_NAME }}
